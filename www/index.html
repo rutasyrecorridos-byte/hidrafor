@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#12100C">
+<title>HIDRAFOR · Control de hidratación y conciencia situacional</title>
+<style>
+:root{
+  --carbon:#12100C;
+  --panel:#211D17;
+  --panel2:#2A2620;
+  --linea:#3A3529;
+  --hueso:#EDE7D8;
+  --hueso-suave:#B8B1A0;
+  --amarillo:#FFB800;   /* seguridad / acción */
+  --naranja:#FF5A1F;    /* parada técnica */
+  --azul:#38B6FF;       /* hidratación */
+  --verde:#5DC15D;
+  --rojo:#E03C3C;
+  --display:'sans-serif-condensed','Arial Narrow',system-ui,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%}
+body{
+  background:var(--carbon);
+  color:var(--hueso);
+  font-family:system-ui,Roboto,sans-serif;
+  font-size:16px;
+  overscroll-behavior:none;
+  padding-bottom:24px;
+  padding-top:env(safe-area-inset-top);
+}
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 16px 10px;
+  border-bottom:1px solid var(--linea);
+}
+.marca{display:flex;flex-direction:column;line-height:1}
+.marca b{
+  font-family:var(--display);font-weight:800;font-size:26px;
+  letter-spacing:.05em;color:var(--amarillo);
+}
+.marca span{font-size:11px;color:var(--hueso-suave);letter-spacing:.08em;text-transform:uppercase;margin-top:3px}
+#pill-estado{
+  font-family:var(--display);font-weight:600;font-size:15px;letter-spacing:.08em;
+  padding:5px 12px;border-radius:999px;border:1px solid var(--linea);
+  color:var(--hueso-suave);text-transform:uppercase;
+}
+#pill-estado.on{color:var(--verde);border-color:var(--verde)}
+#pill-estado.pausa{color:var(--amarillo);border-color:var(--amarillo)}
+main{max-width:520px;margin:0 auto;padding:16px}
+
+/* ── Cronómetro con anillos ── */
+.crono-card{
+  background:var(--panel);border:1px solid var(--linea);border-radius:18px;
+  padding:18px 14px 14px;text-align:center;
+}
+.anillos{position:relative;width:min(78vw,300px);margin:0 auto}
+.anillos svg{display:block;width:100%;height:auto;transform:rotate(-90deg)}
+.anillo-fondo{stroke:var(--panel2);fill:none}
+#anillo-parada{stroke:var(--naranja);fill:none;stroke-linecap:round;transition:stroke-dashoffset .25s linear}
+#anillo-hidra{stroke:var(--azul);fill:none;stroke-linecap:round;transition:stroke-dashoffset .25s linear}
+.crono-centro{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;
+}
+#tiempo{
+  font-family:var(--display);font-weight:800;font-size:52px;
+  letter-spacing:.03em;font-variant-numeric:tabular-nums;line-height:1;
+}
+.crono-centro small{font-size:11px;color:var(--hueso-suave);letter-spacing:.1em;text-transform:uppercase}
+.proximas{
+  display:flex;justify-content:center;gap:18px;margin-top:12px;
+  font-variant-numeric:tabular-nums;
+}
+.proximas div{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--hueso-suave)}
+.punto{width:10px;height:10px;border-radius:50%;flex:none}
+.punto.azul{background:var(--azul)}
+.punto.naranja{background:var(--naranja)}
+.proximas b{color:var(--hueso);font-weight:700}
+
+/* ── Botones ── */
+.controles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+button{
+  font-family:var(--display);font-weight:800;letter-spacing:.06em;
+  font-size:22px;text-transform:uppercase;
+  border:none;border-radius:14px;padding:16px 8px;cursor:pointer;
+  color:var(--carbon);touch-action:manipulation;
+}
+button:active{transform:scale(.97)}
+#btn-inicio{background:var(--amarillo);grid-column:1/-1}
+#btn-pausa{background:var(--panel2);color:var(--hueso);border:1px solid var(--linea)}
+#btn-fin{background:var(--rojo);color:var(--hueso)}
+button:disabled{opacity:.35;pointer-events:none}
+.fila-sec{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.btn-sec{
+  background:var(--panel);border:1px solid var(--linea);color:var(--hueso-suave);
+  font-size:15px;font-weight:600;font-family:system-ui;text-transform:none;
+  letter-spacing:0;padding:12px 8px;border-radius:12px;
+}
+
+/* ── Contadores ── */
+.contadores{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.cont{
+  background:var(--panel);border:1px solid var(--linea);border-radius:14px;
+  padding:12px 6px;text-align:center;
+}
+.cont b{
+  display:block;font-family:var(--display);font-weight:800;font-size:34px;
+  line-height:1;font-variant-numeric:tabular-nums;
+}
+.cont span{font-size:11px;color:var(--hueso-suave);text-transform:uppercase;letter-spacing:.08em}
+.cont.azul b{color:var(--azul)} .cont.naranja b{color:var(--naranja)} .cont.amarillo b{color:var(--amarillo)}
+#aviso-sensor{
+  margin-top:10px;font-size:13px;color:var(--hueso-suave);text-align:center;display:none;
+}
+
+/* ── Registro ── */
+h2{
+  font-family:var(--display);font-weight:600;font-size:18px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--hueso-suave);
+  margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center;
+}
+h2 button{font-size:14px;font-family:system-ui;font-weight:600;text-transform:none;letter-spacing:0;
+  background:var(--panel2);color:var(--amarillo);border:1px solid var(--linea);
+  padding:7px 12px;border-radius:10px}
+#registro{display:flex;flex-direction:column;gap:6px}
+.evento{
+  display:flex;align-items:center;gap:10px;
+  background:var(--panel);border:1px solid var(--linea);border-radius:10px;
+  padding:9px 12px;font-size:14px;
+}
+.evento .hora{font-variant-numeric:tabular-nums;color:var(--hueso-suave);flex:none;width:64px}
+.evento .desc{flex:1}
+.evento .pasos{color:var(--hueso-suave);font-variant-numeric:tabular-nums;flex:none;font-size:13px}
+.vacio{color:var(--hueso-suave);font-size:14px;text-align:center;padding:14px}
+
+/* ── Superposición de alarma ── */
+#overlay{
+  position:fixed;inset:0;display:none;flex-direction:column;
+  align-items:center;justify-content:center;gap:14px;padding:24px;
+  text-align:center;z-index:50;
+}
+#overlay.hidra{display:flex;background:rgba(14,52,78,.97)}
+#overlay.parada{display:flex;background:rgba(87,28,5,.97)}
+#overlay .icono{font-size:64px;line-height:1}
+#overlay h1{
+  font-family:var(--display);font-weight:800;font-size:40px;
+  letter-spacing:.05em;text-transform:uppercase;
+}
+#overlay p{max-width:420px;font-size:17px;color:var(--hueso)}
+#overlay ul{text-align:left;max-width:420px;font-size:16px;line-height:1.55;list-style:none}
+#overlay ul li::before{content:"▸ ";color:var(--amarillo)}
+#overlay button{
+  background:var(--hueso);color:var(--carbon);font-size:24px;
+  padding:16px 48px;border-radius:14px;margin-top:6px;
+}
+@media (prefers-reduced-motion:no-preference){
+  #overlay .icono{animation:latido 1s ease-in-out infinite}
+  @keyframes latido{50%{transform:scale(1.15)}}
+}
+footer{
+  max-width:520px;margin:26px auto 0;padding:0 16px;
+  font-size:12px;color:var(--hueso-suave);text-align:center;line-height:1.5;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="marca">
+    <b>HIDRAFOR</b>
+    <span>Hidratación · Conciencia situacional</span>
+  </div>
+  <div id="pill-estado">Sin iniciar</div>
+</header>
+
+<main>
+  <section class="crono-card">
+    <div class="anillos">
+      <svg viewBox="0 0 200 200">
+        <circle class="anillo-fondo" cx="100" cy="100" r="92" stroke-width="8"/>
+        <circle id="anillo-parada" cx="100" cy="100" r="92" stroke-width="8"/>
+        <circle class="anillo-fondo" cx="100" cy="100" r="78" stroke-width="8"/>
+        <circle id="anillo-hidra" cx="100" cy="100" r="78" stroke-width="8"/>
+      </svg>
+      <div class="crono-centro">
+        <div id="tiempo">00:00:00</div>
+        <small>Tiempo de intervención</small>
+      </div>
+    </div>
+    <div class="proximas">
+      <div><span class="punto azul"></span>Hidratación <b id="prox-hidra">15:00</b></div>
+      <div><span class="punto naranja"></span>Parada <b id="prox-parada">30:00</b></div>
+    </div>
+    <div class="controles">
+      <button id="btn-inicio">Iniciar intervención</button>
+      <button id="btn-pausa" disabled>Pausa</button>
+      <button id="btn-fin" disabled>Finalizar</button>
+    </div>
+    <div class="fila-sec">
+      <button class="btn-sec" id="btn-test-hidra">Probar alarma hidratación</button>
+      <button class="btn-sec" id="btn-test-parada">Probar alarma parada</button>
+    </div>
+  </section>
+
+  <section class="contadores">
+    <div class="cont amarillo"><b id="c-pasos">0</b><span>Pasos</span></div>
+    <div class="cont naranja"><b id="c-paradas">0</b><span>Paradas</span></div>
+    <div class="cont azul"><b id="c-hidra">0</b><span>Hidrataciones</span></div>
+  </section>
+  <div id="aviso-sensor"></div>
+
+  <h2>Registro de eventos
+    <button id="btn-exportar">Exportar CSV</button>
+  </h2>
+  <div id="registro"><div class="vacio">Los eventos de la intervención aparecerán aquí.</div></div>
+</main>
+
+<div id="overlay">
+  <div class="icono" id="ov-icono"></div>
+  <h1 id="ov-titulo"></h1>
+  <p id="ov-texto"></p>
+  <ul id="ov-lista"></ul>
+  <button id="ov-ok">Recibido</button>
+</div>
+
+<footer>
+  Las alarmas suenan también con la pantalla bloqueada gracias a las notificaciones del sistema.
+  El contador de pasos es una estimación del acelerómetro y requiere la app en primer plano.
+  El registro CSV se guarda en Documentos/HIDRAFOR.
+</footer>
+
+<script>
+"use strict";
+/* ══════════════ Capacitor ══════════════ */
+const Cap = window.Capacitor || null;
+const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+const LN = Cap && Cap.Plugins ? Cap.Plugins.LocalNotifications : null;
+const FS = Cap && Cap.Plugins ? Cap.Plugins.Filesystem : null;
+const SH = Cap && Cap.Plugins ? Cap.Plugins.Share : null;
+const HP = Cap && Cap.Plugins ? Cap.Plugins.Haptics : null;
+
+/* ══════════════ Estado ══════════════ */
+const S = {
+  activo:false, enPausa:false,
+  inicio:0, acumulado:0,
+  pasos:0, paradas:0, hidrataciones:0,
+  eventos:[],
+  proxMarca:900
+};
+const HIDRA = 900, PARADA = 1800;
+const HORAS_PROGRAMADAS = 8;            // notificaciones nativas para 8 h de intervención
+const N_MARCAS = HORAS_PROGRAMADAS*4;   // una marca cada 15 min
+const CIRC_P = 2*Math.PI*92, CIRC_H = 2*Math.PI*78;
+
+const $ = id => document.getElementById(id);
+const anilloP = $("anillo-parada"), anilloH = $("anillo-hidra");
+anilloP.style.strokeDasharray = CIRC_P; anilloH.style.strokeDasharray = CIRC_H;
+anilloP.style.strokeDashoffset = CIRC_P; anilloH.style.strokeDashoffset = CIRC_H;
+
+let intervalo = null, wakeLock = null, audioCtx = null, canalesCreados = false;
+
+/* ══════════════ Utilidades ══════════════ */
+const fmt = s => {
+  s = Math.max(0, Math.floor(s));
+  return `${String(Math.floor(s/3600)).padStart(2,"0")}:${String(Math.floor(s%3600/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+};
+const fmtMS = s => {
+  s = Math.max(0, Math.ceil(s));
+  return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+};
+const horaLocal = () => new Date().toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const elapsedSeg = () => {
+  if (!S.activo || S.enPausa) return S.acumulado/1000;
+  return (S.acumulado + (Date.now()-S.inicio))/1000;
+};
+
+/* ══════════════ Audio y vibración (en primer plano) ══════════════ */
+function ctx(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==="suspended") audioCtx.resume(); return audioCtx; }
+function tono(freq, t0, dur, vol=0.5, tipo="square"){
+  const c = ctx(), o = c.createOscillator(), g = c.createGain();
+  o.type = tipo; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(vol, t0+0.02);
+  g.gain.setValueAtTime(vol, t0+dur-0.04);
+  g.gain.linearRampToValueAtTime(0, t0+dur);
+  o.connect(g).connect(c.destination);
+  o.start(t0); o.stop(t0+dur);
+}
+function vibrar(patron){
+  if(navigator.vibrate){ try{ navigator.vibrate(patron); return; }catch(e){} }
+  if(HP){ HP.vibrate({duration:600}).catch(()=>{}); }
+}
+function alarmaHidra(){
+  const t = ctx().currentTime + 0.05;
+  for(let r=0; r<3; r++){
+    const base = t + r*1.4;
+    tono(880, base,       0.18, 0.55);
+    tono(1175, base+0.25, 0.28, 0.55);
+  }
+  vibrar([250,150,250,600,250,150,250,600,250,150,250]);
+}
+function alarmaParada(){
+  const t = ctx().currentTime + 0.05;
+  for(let r=0; r<4; r++){
+    const base = t + r*1.1;
+    tono(560, base,      0.45, 0.6, "sawtooth");
+    tono(420, base+0.5,  0.45, 0.6, "sawtooth");
+  }
+  vibrar([700,250,700,250,700,250,700]);
+}
+
+/* ══════════════ Notificaciones nativas (pantalla bloqueada) ══════════════ */
+async function prepararNotificaciones(){
+  if(!isNative || !LN) return;
+  try{
+    const p = await LN.requestPermissions();
+    if(p.display !== "granted"){
+      alert("Sin permiso de notificaciones las alarmas no sonarán con la pantalla bloqueada. Actívalo en Ajustes.");
+      return;
+    }
+    if(!canalesCreados){
+      await LN.createChannel({ id:"hidrafor_hidra", name:"Hidratación (15 min)",
+        description:"Aviso de hidratación cada 15 minutos", importance:5,
+        sound:"hidra.wav", vibration:true, visibility:1, lights:true, lightColor:"#38B6FF" });
+      await LN.createChannel({ id:"hidrafor_parada", name:"Parada técnica (30 min)",
+        description:"Parada técnica y conciencia situacional cada 30 minutos", importance:5,
+        sound:"parada.wav", vibration:true, visibility:1, lights:true, lightColor:"#FF5A1F" });
+      canalesCreados = true;
+    }
+  }catch(e){ console.warn("Notificaciones no disponibles:", e); }
+}
+async function programarNativas(){
+  if(!isNative || !LN) return;
+  await cancelarNativas();
+  const ahora = Date.now(), el = elapsedSeg();
+  const lista = [];
+  for(let i=0; i<N_MARCAS; i++){
+    const marca = S.proxMarca + i*HIDRA;                 // segundos de intervención
+    const cuando = new Date(ahora + (marca - el)*1000);
+    const esParada = marca % PARADA === 0;
+    lista.push({
+      id: marca/HIDRA,
+      title: esParada ? "⚠️ PARADA TÉCNICA" : "💧 HIDRÁTATE AHORA",
+      body: esParada
+        ? "Detente, bebe agua y revisa: comunicaciones, rutas de escape, zonas seguras, viento y humo."
+        : "Bebe agua aunque no tengas sed.",
+      channelId: esParada ? "hidrafor_parada" : "hidrafor_hidra",
+      schedule: { at: cuando, allowWhileIdle: true },
+      autoCancel: true
+    });
+  }
+  try{ await LN.schedule({ notifications: lista }); }
+  catch(e){ console.warn("No se pudieron programar las notificaciones:", e); }
+}
+async function cancelarNativas(){
+  if(!isNative || !LN) return;
+  try{
+    const pend = await LN.getPending();
+    if(pend.notifications && pend.notifications.length)
+      await LN.cancel({ notifications: pend.notifications.map(n=>({id:n.id})) });
+  }catch(e){}
+}
+
+/* ══════════════ Wake Lock (pantalla encendida) ══════════════ */
+async function pedirWakeLock(){
+  try{ if("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); }catch(e){}
+}
+document.addEventListener("visibilitychange", () => {
+  if(document.visibilityState==="visible" && S.activo && !S.enPausa){ pedirWakeLock(); tick(); }
+});
+
+/* ══════════════ Podómetro (acelerómetro) ══════════════ */
+let ultimoPaso = 0, filtro = 9.81;
+function onMotion(e){
+  if(!S.activo || S.enPausa) return;
+  const a = e.accelerationIncludingGravity;
+  if(!a || a.x===null) return;
+  const mag = Math.sqrt(a.x*a.x + a.y*a.y + a.z*a.z);
+  filtro = filtro*0.9 + mag*0.1;
+  const pico = mag - filtro;
+  const ahora = Date.now();
+  if(pico > 3.2 && ahora - ultimoPaso > 320){
+    ultimoPaso = ahora;
+    S.pasos++;
+    $("c-pasos").textContent = S.pasos;
+  }
+}
+async function activarSensor(){
+  const aviso = $("aviso-sensor");
+  try{
+    if(typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function"){
+      const p = await DeviceMotionEvent.requestPermission();
+      if(p !== "granted"){ aviso.textContent = "Permiso de sensor denegado: los pasos no se contarán."; aviso.style.display="block"; return; }
+    }
+    window.addEventListener("devicemotion", onMotion);
+  }catch(e){
+    aviso.textContent = "Este dispositivo no permite leer el acelerómetro: los pasos no se contarán.";
+    aviso.style.display = "block";
+  }
+}
+
+/* ══════════════ Registro ══════════════ */
+function registrar(tipo, detalle){
+  const ev = { fecha:new Date().toISOString(), hora:horaLocal(),
+               elapsed:fmt(elapsedSeg()), tipo, detalle,
+               pasos:S.pasos, paradas:S.paradas, hidrataciones:S.hidrataciones };
+  S.eventos.push(ev);
+  try{ localStorage.setItem("hidrafor_sesion", JSON.stringify(S.eventos)); }catch(e){}
+  pintarRegistro();
+}
+function pintarRegistro(){
+  const cont = $("registro");
+  if(!S.eventos.length){ cont.innerHTML = '<div class="vacio">Los eventos de la intervención aparecerán aquí.</div>'; return; }
+  cont.innerHTML = "";
+  [...S.eventos].reverse().forEach(ev=>{
+    const d = document.createElement("div"); d.className = "evento";
+    const color = ev.tipo==="HIDRATACION" ? "azul" : ev.tipo==="PARADA" ? "naranja" : "";
+    d.innerHTML = `<span class="punto ${color}" style="${color?'':'background:var(--amarillo)'}"></span>
+      <span class="hora">${ev.hora}</span>
+      <span class="desc">${ev.detalle}</span>
+      <span class="pasos">${ev.pasos} pasos</span>`;
+    cont.appendChild(d);
+  });
+}
+function csvSesion(){
+  const cab = "fecha_iso;hora;tiempo_intervencion;evento;detalle;pasos_acumulados;paradas;hidrataciones";
+  const filas = S.eventos.map(e =>
+    [e.fecha,e.hora,e.elapsed,e.tipo,`"${e.detalle}"`,e.pasos,e.paradas,e.hidrataciones].join(";"));
+  return "\uFEFF"+cab+"\n"+filas.join("\n");
+}
+function nombreArchivo(){
+  const f = new Date();
+  const p = n => String(n).padStart(2,"0");
+  return `hidrafor_${f.getFullYear()}${p(f.getMonth()+1)}${p(f.getDate())}_${p(f.getHours())}${p(f.getMinutes())}.csv`;
+}
+async function exportarCSV(silencioso=false){
+  if(!S.eventos.length){ if(!silencioso) alert("Todavía no hay eventos que exportar."); return; }
+  const nombre = nombreArchivo(), contenido = csvSesion();
+
+  if(isNative && FS){
+    let uriCache = null, enDocs = false;
+    try{
+      const r = await FS.writeFile({ path:nombre, data:contenido, directory:"CACHE", encoding:"utf8" });
+      uriCache = r.uri;
+    }catch(e){}
+    try{
+      await FS.writeFile({ path:"HIDRAFOR/"+nombre, data:contenido, directory:"DOCUMENTS", encoding:"utf8", recursive:true });
+      enDocs = true;
+    }catch(e){}
+    if(SH && uriCache){
+      try{ await SH.share({ title:nombre, url:uriCache, dialogTitle:"Enviar registro de intervención" }); }
+      catch(e){ /* usuario canceló */ }
+    }
+    if(enDocs && !silencioso) alert("Registro guardado en Documentos/HIDRAFOR/"+nombre);
+    if(!enDocs && !uriCache) alert("No se pudo guardar el archivo en este dispositivo.");
+    return;
+  }
+  /* Fallback navegador */
+  const blob = new Blob([contenido], {type:"text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 4000);
+}
+
+/* ══════════════ Superposición de alarma ══════════════ */
+const CHECK_OCEL = [
+  "Observadores y vigilancia del fuego activos",
+  "Comunicaciones: comprueba emisora y cobertura",
+  "Rutas de escape definidas y conocidas",
+  "Zonas seguras identificadas",
+  "Evalúa cambios: viento, humo, pendiente, fatiga del personal"
+];
+function mostrarOverlay(tipo){
+  const ov = $("overlay");
+  ov.className = tipo;
+  const lista = $("ov-lista"); lista.innerHTML = "";
+  if(tipo === "hidra"){
+    $("ov-icono").textContent = "💧";
+    $("ov-titulo").textContent = "Hidrátate ahora";
+    $("ov-texto").textContent = "Bebe agua aunque no tengas sed. En intervención se pierden líquidos más rápido de lo que se percibe.";
+  }else{
+    $("ov-icono").textContent = "⚠️";
+    $("ov-titulo").textContent = "Parada técnica";
+    $("ov-texto").textContent = "Detente, hidrátate y revisa tu conciencia situacional:";
+    CHECK_OCEL.forEach(t=>{ const li=document.createElement("li"); li.textContent=t; lista.appendChild(li); });
+  }
+}
+$("ov-ok").addEventListener("click", ()=>{ $("overlay").className=""; });
+
+/* ══════════════ Disparo de alarmas (primer plano) ══════════════ */
+function dispararHidratacion(conAviso=true){
+  S.hidrataciones++;
+  $("c-hidra").textContent = S.hidrataciones;
+  if(conAviso){ alarmaHidra(); mostrarOverlay("hidra"); }
+  registrar("HIDRATACION", "Aviso de hidratación (15 min)");
+}
+function dispararParada(conAviso=true){
+  S.paradas++; S.hidrataciones++;   // en la parada también se hidrata
+  $("c-paradas").textContent = S.paradas;
+  $("c-hidra").textContent = S.hidrataciones;
+  if(conAviso){ alarmaParada(); mostrarOverlay("parada"); }
+  registrar("PARADA", "Parada técnica y conciencia situacional (30 min)");
+}
+
+/* ══════════════ Bucle del cronómetro ══════════════ */
+function tick(){
+  const el = elapsedSeg();
+  $("tiempo").textContent = fmt(el);
+
+  const enCicloH = el % HIDRA, enCicloP = el % PARADA;
+  anilloH.style.strokeDashoffset = CIRC_H * (1 - enCicloH/HIDRA);
+  anilloP.style.strokeDashoffset = CIRC_P * (1 - enCicloP/PARADA);
+  $("prox-hidra").textContent  = fmtMS(HIDRA - enCicloH);
+  $("prox-parada").textContent = fmtMS(PARADA - enCicloP);
+
+  /* Marcas pendientes: si el sistema pausó la app, se recuperan todas,
+     pero sólo suena la última para no encadenar alarmas. */
+  const pendientes = [];
+  while(el >= S.proxMarca){ pendientes.push(S.proxMarca); S.proxMarca += HIDRA; }
+  pendientes.forEach((m,i)=>{
+    const ultima = i === pendientes.length-1;
+    const visible = document.visibilityState === "visible";
+    if(m % PARADA === 0) dispararParada(ultima && visible);
+    else dispararHidratacion(ultima && visible);
+  });
+}
+
+/* ══════════════ Controles ══════════════ */
+$("btn-inicio").addEventListener("click", async ()=>{
+  ctx();
+  if(!S.activo){
+    Object.assign(S,{activo:true,enPausa:false,inicio:Date.now(),acumulado:0,
+                     pasos:0,paradas:0,hidrataciones:0,eventos:[],proxMarca:HIDRA});
+    ["c-pasos","c-paradas","c-hidra"].forEach(id=>$(id).textContent="0");
+    registrar("INICIO","Inicio de intervención");
+    await activarSensor();
+    await prepararNotificaciones();
+    await programarNativas();
+  }else if(S.enPausa){
+    S.enPausa = false; S.inicio = Date.now();
+    registrar("REANUDAR","Cronómetro reanudado");
+    await programarNativas();
+  }
+  await pedirWakeLock();
+  if(!intervalo) intervalo = setInterval(tick, 250);
+  $("btn-inicio").textContent = "En marcha";
+  $("btn-inicio").disabled = true;
+  $("btn-pausa").disabled = false; $("btn-fin").disabled = false;
+  const pe = $("pill-estado"); pe.textContent = "En intervención"; pe.className = "on";
+});
+
+$("btn-pausa").addEventListener("click", async ()=>{
+  if(!S.activo || S.enPausa) return;
+  S.acumulado += Date.now() - S.inicio;
+  S.enPausa = true;
+  await cancelarNativas();
+  registrar("PAUSA","Cronómetro en pausa");
+  $("btn-inicio").textContent = "Reanudar"; $("btn-inicio").disabled = false;
+  $("btn-pausa").disabled = true;
+  const pe = $("pill-estado"); pe.textContent = "En pausa"; pe.className = "pausa";
+});
+
+$("btn-fin").addEventListener("click", async ()=>{
+  if(!S.activo) return;
+  if(!confirm("¿Finalizar la intervención y guardar el registro CSV?")) return;
+  if(!S.enPausa) S.acumulado += Date.now() - S.inicio;
+  registrar("FIN", `Fin de intervención · ${S.pasos} pasos · ${S.paradas} paradas · ${S.hidrataciones} hidrataciones`);
+  await cancelarNativas();
+  await exportarCSV(false);
+  S.activo = false; S.enPausa = false;
+  clearInterval(intervalo); intervalo = null;
+  if(wakeLock){ wakeLock.release().catch(()=>{}); wakeLock = null; }
+  window.removeEventListener("devicemotion", onMotion);
+  $("btn-inicio").textContent = "Iniciar intervención"; $("btn-inicio").disabled = false;
+  $("btn-pausa").disabled = true; $("btn-fin").disabled = true;
+  const pe = $("pill-estado"); pe.textContent = "Finalizada"; pe.className = "";
+});
+
+$("btn-exportar").addEventListener("click", ()=>exportarCSV(false));
+$("btn-test-hidra").addEventListener("click", ()=>{ ctx(); alarmaHidra(); mostrarOverlay("hidra"); });
+$("btn-test-parada").addEventListener("click", ()=>{ ctx(); alarmaParada(); mostrarOverlay("parada"); });
+</script>
+</body>
+</html>
