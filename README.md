@@ -29,6 +29,7 @@ hidrafor/
 ├── sounds/parada.wav         ← sonido de parada técnica (sirena bitonal ×4)
 ├── capacitor.config.json     ← identidad de la app (org.previfor.hidrafor)
 ├── package.json              ← dependencias de Capacitor
+├── icons/android/mipmap-*   ← icono de la app en todas las densidades
 └── .github/workflows/build-apk.yml  ← compilación automática del APK
 ```
 
