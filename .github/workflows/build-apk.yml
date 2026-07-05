@@ -1,0 +1,63 @@
+name: Compilar APK de HIDRAFOR
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configurar Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Crear proyecto Android
+        run: npx cap add android
+
+      - name: Copiar sonidos de alarma
+        run: |
+          if [ -d sounds ]; then
+            mkdir -p android/app/src/main/res/raw
+            cp sounds/*.wav android/app/src/main/res/raw/
+          fi
+
+      - name: Instalar icono de la app
+        run: |
+          if [ -d icons/android ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+              mkdir -p android/app/src/main/res/mipmap-$d
+              cp icons/android/mipmap-$d/*.png android/app/src/main/res/mipmap-$d/
+            done
+          fi
+
+      - name: Sincronizar Capacitor
+        run: npx cap sync android
+
+      - name: Compilar APK (debug)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Publicar APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: hidrafor-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
