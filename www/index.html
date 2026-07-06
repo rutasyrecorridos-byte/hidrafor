@@ -192,7 +192,7 @@ footer{
     </div>
     <div class="proximas">
       <div><span class="punto azul"></span>Hidratación <b id="prox-hidra">15:00</b></div>
-      <div><span class="punto naranja"></span>Parada <b id="prox-parada">30:00</b></div>
+      <div><span class="punto naranja"></span>Parada <b id="prox-parada">45:00</b></div>
     </div>
     <div class="controles">
       <button id="btn-inicio">Iniciar intervención</button>
@@ -227,9 +227,9 @@ footer{
 </div>
 
 <footer>
-  Las alarmas suenan también con la pantalla bloqueada gracias a las notificaciones del sistema.
-  El contador de pasos es una estimación del acelerómetro y requiere la app en primer plano.
-  El registro CSV se guarda en Documentos/HIDRAFOR.
+  Avisos cada 15 min (hidratación) y cada 45 min (parada técnica), también con la pantalla
+  bloqueada o usando otras apps: los dispara el sistema. Los pasos se cuentan en segundo plano
+  con el sensor del teléfono. El registro CSV se guarda en Documentos/HIDRAFOR.
 </footer>
 
 <script>
@@ -241,6 +241,7 @@ const LN = Cap && Cap.Plugins ? Cap.Plugins.LocalNotifications : null;
 const FS = Cap && Cap.Plugins ? Cap.Plugins.Filesystem : null;
 const SH = Cap && Cap.Plugins ? Cap.Plugins.Share : null;
 const HP = Cap && Cap.Plugins ? Cap.Plugins.Haptics : null;
+const SC = Cap && Cap.Plugins ? Cap.Plugins.StepCounter : null;
 
 /* ══════════════ Estado ══════════════ */
 const S = {
@@ -250,8 +251,8 @@ const S = {
   eventos:[],
   proxMarca:900
 };
-const HIDRA = 900, PARADA = 1800;
-const HORAS_PROGRAMADAS = 8;            // notificaciones nativas para 8 h de intervención
+const HIDRA = 900, PARADA = 2700;       // hidratación 15 min · parada técnica 45 min
+const HORAS_PROGRAMADAS = 12;           // notificaciones nativas para 12 h de intervención
 const N_MARCAS = HORAS_PROGRAMADAS*4;   // una marca cada 15 min
 const CIRC_P = 2*Math.PI*92, CIRC_H = 2*Math.PI*78;
 
@@ -304,12 +305,12 @@ function alarmaHidra(){
 }
 function alarmaParada(){
   const t = ctx().currentTime + 0.05;
-  for(let r=0; r<4; r++){
+  for(let r=0; r<2; r++){
     const base = t + r*1.1;
     tono(560, base,      0.45, 0.6, "sawtooth");
     tono(420, base+0.5,  0.45, 0.6, "sawtooth");
   }
-  vibrar([700,250,700,250,700,250,700]);
+  vibrar([700,250,700]);
 }
 
 /* ══════════════ Notificaciones nativas (pantalla bloqueada) ══════════════ */
@@ -322,11 +323,15 @@ async function prepararNotificaciones(){
       return;
     }
     if(!canalesCreados){
-      await LN.createChannel({ id:"hidrafor_hidra", name:"Hidratación (15 min)",
+      /* Los canales de Android son inmutables: se crean con id nuevo (v2)
+         para que el sonido de parada actualizado surta efecto. */
+      try{ await LN.deleteChannel({ id:"hidrafor_hidra" }); }catch(e){}
+      try{ await LN.deleteChannel({ id:"hidrafor_parada" }); }catch(e){}
+      await LN.createChannel({ id:"hidrafor_hidra_v2", name:"Hidratación (15 min)",
         description:"Aviso de hidratación cada 15 minutos", importance:5,
         sound:"hidra.wav", vibration:true, visibility:1, lights:true, lightColor:"#38B6FF" });
-      await LN.createChannel({ id:"hidrafor_parada", name:"Parada técnica (30 min)",
-        description:"Parada técnica y conciencia situacional cada 30 minutos", importance:5,
+      await LN.createChannel({ id:"hidrafor_parada_v2", name:"Parada técnica (45 min)",
+        description:"Parada técnica y conciencia situacional cada 45 minutos", importance:5,
         sound:"parada.wav", vibration:true, visibility:1, lights:true, lightColor:"#FF5A1F" });
       canalesCreados = true;
     }
@@ -347,7 +352,7 @@ async function programarNativas(){
       body: esParada
         ? "Detente, bebe agua y revisa: comunicaciones, rutas de escape, zonas seguras, viento y humo."
         : "Bebe agua aunque no tengas sed.",
-      channelId: esParada ? "hidrafor_parada" : "hidrafor_hidra",
+      channelId: esParada ? "hidrafor_parada_v2" : "hidrafor_hidra_v2",
       schedule: { at: cuando, allowWhileIdle: true },
       autoCancel: true
     });
@@ -369,11 +374,26 @@ async function pedirWakeLock(){
   try{ if("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); }catch(e){}
 }
 document.addEventListener("visibilitychange", () => {
-  if(document.visibilityState==="visible" && S.activo && !S.enPausa){ pedirWakeLock(); tick(); }
+  if(document.visibilityState==="visible" && S.activo && !S.enPausa){
+    pedirWakeLock();
+    /* Limpiar la bandeja: las alarmas ya sonaron en su momento como
+       notificación; al volver no se acumulan ni se repiten avisos. */
+    if(isNative && LN && LN.removeAllDeliveredNotifications){
+      LN.removeAllDeliveredNotifications().catch(()=>{});
+    }
+    leerPasosNativos();
+    tick();
+  }
 });
 
-/* ══════════════ Podómetro (acelerómetro) ══════════════ */
+/* ══════════════ Podómetro ══════════════
+   Preferencia: sensor de pasos por HARDWARE del sistema (TYPE_STEP_COUNTER),
+   que acumula pasos aunque la app esté en segundo plano o la pantalla
+   apagada, sin gasto de batería. La app lee el total y resta la línea base.
+   Respaldo: acelerómetro (solo primer plano) si no hay sensor o permiso. */
 let ultimoPaso = 0, filtro = 9.81;
+let usaSensorNativo = false, scBaseline = null;
+
 function onMotion(e){
   if(!S.activo || S.enPausa) return;
   const a = e.accelerationIncludingGravity;
@@ -388,14 +408,34 @@ function onMotion(e){
     $("c-pasos").textContent = S.pasos;
   }
 }
+async function leerPasosNativos(){
+  if(!usaSensorNativo || !S.activo || S.enPausa) return;
+  try{
+    const r = await SC.getCount();
+    if(r && r.count >= 0){
+      if(scBaseline === null) scBaseline = r.count - S.pasos;
+      const p = Math.round(r.count - scBaseline);
+      if(p > S.pasos){ S.pasos = p; $("c-pasos").textContent = S.pasos; }
+    }
+  }catch(e){}
+}
 async function activarSensor(){
   const aviso = $("aviso-sensor");
+  if(SC){
+    try{
+      await SC.start();                 // pide el permiso de actividad física
+      usaSensorNativo = true;
+      return;
+    }catch(e){ /* sin sensor o permiso denegado: respaldo por acelerómetro */ }
+  }
   try{
     if(typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function"){
       const p = await DeviceMotionEvent.requestPermission();
       if(p !== "granted"){ aviso.textContent = "Permiso de sensor denegado: los pasos no se contarán."; aviso.style.display="block"; return; }
     }
     window.addEventListener("devicemotion", onMotion);
+    aviso.textContent = "Pasos por acelerómetro: solo se cuentan con la app en primer plano.";
+    aviso.style.display = "block";
   }catch(e){
     aviso.textContent = "Este dispositivo no permite leer el acelerómetro: los pasos no se contarán.";
     aviso.style.display = "block";
@@ -504,10 +544,11 @@ function dispararParada(conAviso=true){
   $("c-paradas").textContent = S.paradas;
   $("c-hidra").textContent = S.hidrataciones;
   if(conAviso){ alarmaParada(); mostrarOverlay("parada"); }
-  registrar("PARADA", "Parada técnica y conciencia situacional (30 min)");
+  registrar("PARADA", "Parada técnica y conciencia situacional (45 min)");
 }
 
 /* ══════════════ Bucle del cronómetro ══════════════ */
+let nTick = 0;
 function tick(){
   const el = elapsedSeg();
   $("tiempo").textContent = fmt(el);
@@ -518,15 +559,21 @@ function tick(){
   $("prox-hidra").textContent  = fmtMS(HIDRA - enCicloH);
   $("prox-parada").textContent = fmtMS(PARADA - enCicloP);
 
-  /* Marcas pendientes: si el sistema pausó la app, se recuperan todas,
-     pero sólo suena la última para no encadenar alarmas. */
+  if(++nTick % 8 === 0) leerPasosNativos();   // sensor nativo cada ~2 s
+
+  /* Marcas pendientes. Solo hay aviso sonoro/visual si la marca acaba de
+     cumplirse AHORA con la app a la vista. Las marcas que vencieron con la
+     app en segundo plano ya sonaron como notificación del sistema: aquí se
+     registran en silencio, sin repetir la alarma al volver. */
   const pendientes = [];
   while(el >= S.proxMarca){ pendientes.push(S.proxMarca); S.proxMarca += HIDRA; }
+  const visible = document.visibilityState === "visible";
   pendientes.forEach((m,i)=>{
     const ultima = i === pendientes.length-1;
-    const visible = document.visibilityState === "visible";
-    if(m % PARADA === 0) dispararParada(ultima && visible);
-    else dispararHidratacion(ultima && visible);
+    const recien = (el - m) < 5;
+    const conAviso = ultima && visible && recien;
+    if(m % PARADA === 0) dispararParada(conAviso);
+    else dispararHidratacion(conAviso);
   });
 }
 
@@ -536,6 +583,7 @@ $("btn-inicio").addEventListener("click", async ()=>{
   if(!S.activo){
     Object.assign(S,{activo:true,enPausa:false,inicio:Date.now(),acumulado:0,
                      pasos:0,paradas:0,hidrataciones:0,eventos:[],proxMarca:HIDRA});
+    scBaseline = null;
     ["c-pasos","c-paradas","c-hidra"].forEach(id=>$(id).textContent="0");
     registrar("INICIO","Inicio de intervención");
     await activarSensor();
@@ -543,6 +591,7 @@ $("btn-inicio").addEventListener("click", async ()=>{
     await programarNativas();
   }else if(S.enPausa){
     S.enPausa = false; S.inicio = Date.now();
+    scBaseline = null;   // los pasos dados durante la pausa no cuentan
     registrar("REANUDAR","Cronómetro reanudado");
     await programarNativas();
   }
