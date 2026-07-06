@@ -414,6 +414,7 @@ async function leerPasosNativos(){
     const r = await SC.getCount();
     if(r && r.count >= 0){
       if(scBaseline === null) scBaseline = r.count - S.pasos;
+      if(r.count < scBaseline) scBaseline = r.count - S.pasos;  // el teléfono se reinició
       const p = Math.round(r.count - scBaseline);
       if(p > S.pasos){ S.pasos = p; $("c-pasos").textContent = S.pasos; }
     }
@@ -442,13 +443,73 @@ async function activarSensor(){
   }
 }
 
+/* ══════════════ Persistencia de la sesión ══════════════
+   Android puede matar el proceso en segundo plano. Todo el estado se
+   guarda en localStorage con marcas de tiempo absolutas, y al reabrir
+   la app la intervención se restaura exactamente donde iba. */
+function guardarEstado(){
+  try{
+    localStorage.setItem("hidrafor_estado", JSON.stringify({
+      activo:S.activo, enPausa:S.enPausa, inicio:S.inicio, acumulado:S.acumulado,
+      pasos:S.pasos, paradas:S.paradas, hidrataciones:S.hidrataciones,
+      eventos:S.eventos, proxMarca:S.proxMarca, scBaseline:scBaseline
+    }));
+  }catch(e){}
+}
+function borrarEstado(){ try{ localStorage.removeItem("hidrafor_estado"); }catch(e){} }
+
+async function restaurarSesion(){
+  let est = null;
+  try{ est = JSON.parse(localStorage.getItem("hidrafor_estado")); }catch(e){}
+  if(!est || !est.activo){
+    /* Sin intervención activa: limpiar posibles alarmas huérfanas de una
+       sesión anterior que terminó de forma anómala. */
+    if(est){ borrarEstado(); }
+    await cancelarNativas();
+    if(isNative && LN && LN.removeAllDeliveredNotifications){
+      LN.removeAllDeliveredNotifications().catch(()=>{});
+    }
+    return;
+  }
+  Object.assign(S, {
+    activo:true, enPausa:!!est.enPausa, inicio:est.inicio, acumulado:est.acumulado,
+    pasos:est.pasos||0, paradas:est.paradas||0, hidrataciones:est.hidrataciones||0,
+    eventos:est.eventos||[], proxMarca:est.proxMarca||HIDRA
+  });
+  scBaseline = (typeof est.scBaseline === "number") ? est.scBaseline : null;
+  $("c-pasos").textContent = S.pasos;
+  $("c-paradas").textContent = S.paradas;
+  $("c-hidra").textContent = S.hidrataciones;
+  pintarRegistro();
+  registrar("RESTAURAR","Sesión restaurada tras cierre del sistema");
+
+  $("btn-fin").disabled = false;
+  const pe = $("pill-estado");
+  if(S.enPausa){
+    $("btn-inicio").textContent = "Reanudar"; $("btn-inicio").disabled = false;
+    $("btn-pausa").disabled = true;
+    pe.textContent = "En pausa"; pe.className = "pausa";
+  }else{
+    $("btn-inicio").textContent = "En marcha"; $("btn-inicio").disabled = true;
+    $("btn-pausa").disabled = false;
+    pe.textContent = "En intervención"; pe.className = "on";
+    await pedirWakeLock();
+    if(!intervalo) intervalo = setInterval(tick, 250);
+    await activarSensor();
+    /* Las notificaciones de las 12 h siguen programadas en el sistema:
+       no se reprograman para no duplicarlas. */
+    tick();
+  }
+}
+window.addEventListener("load", restaurarSesion);
+
 /* ══════════════ Registro ══════════════ */
 function registrar(tipo, detalle){
   const ev = { fecha:new Date().toISOString(), hora:horaLocal(),
                elapsed:fmt(elapsedSeg()), tipo, detalle,
                pasos:S.pasos, paradas:S.paradas, hidrataciones:S.hidrataciones };
   S.eventos.push(ev);
-  try{ localStorage.setItem("hidrafor_sesion", JSON.stringify(S.eventos)); }catch(e){}
+  guardarEstado();
   pintarRegistro();
 }
 function pintarRegistro(){
@@ -559,7 +620,7 @@ function tick(){
   $("prox-hidra").textContent  = fmtMS(HIDRA - enCicloH);
   $("prox-parada").textContent = fmtMS(PARADA - enCicloP);
 
-  if(++nTick % 8 === 0) leerPasosNativos();   // sensor nativo cada ~2 s
+  if(++nTick % 8 === 0){ leerPasosNativos(); guardarEstado(); }   // sensor y guardado cada ~2 s
 
   /* Marcas pendientes. Solo hay aviso sonoro/visual si la marca acaba de
      cumplirse AHORA con la app a la vista. Las marcas que vencieron con la
@@ -607,6 +668,7 @@ $("btn-pausa").addEventListener("click", async ()=>{
   if(!S.activo || S.enPausa) return;
   S.acumulado += Date.now() - S.inicio;
   S.enPausa = true;
+  guardarEstado();
   await cancelarNativas();
   registrar("PAUSA","Cronómetro en pausa");
   $("btn-inicio").textContent = "Reanudar"; $("btn-inicio").disabled = false;
@@ -622,6 +684,7 @@ $("btn-fin").addEventListener("click", async ()=>{
   await cancelarNativas();
   await exportarCSV(false);
   S.activo = false; S.enPausa = false;
+  borrarEstado();
   clearInterval(intervalo); intervalo = null;
   if(wakeLock){ wakeLock.release().catch(()=>{}); wakeLock = null; }
   window.removeEventListener("devicemotion", onMotion);
