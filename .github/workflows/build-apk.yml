@@ -46,6 +46,18 @@ jobs:
             done
           fi
 
+      - name: Añadir contador de pasos nativo
+        run: |
+          JAVA_DIR=android/app/src/main/java/org/previfor/hidrafor
+          mkdir -p $JAVA_DIR
+          cp native/StepCounterPlugin.java native/MainActivity.java $JAVA_DIR/
+          sed -i 's|</manifest>|    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />\n</manifest>|' android/app/src/main/AndroidManifest.xml
+
+      - name: Firma fija (permite actualizar sin desinstalar)
+        run: |
+          mkdir -p ~/.android
+          cp native/debug.keystore ~/.android/debug.keystore
+
       - name: Sincronizar Capacitor
         run: npx cap sync android
 
